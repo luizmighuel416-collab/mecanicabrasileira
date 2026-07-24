@@ -1,1 +1,359 @@
+local WindUI = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
+))()
 
+local Window = WindUI:CreateWindow({
+    Title = "NovoAprendiz",
+    Icon = "lucide:car",
+    Author = "By baka",
+    Folder = "NovoAprendiz",
+    Size = UDim2.fromOffset(520, 400),
+    Transparent = true,
+    Theme = "Dark",
+    SideBarWidth = 160,
+    HasOutline = false,
+})
+
+local Tabs = {
+    Window:Tab({ Title = "Farm", Icon = "lucide:package" }),
+    Window:Tab({ Title = "Teleports", Icon = "lucide:map-pin" }),
+    Window:Tab({ Title = "Server", Icon = "lucide:globe" }),
+}
+
+local isImaActive = false
+local magnetConnection = nil
+local magnetWelds = {}
+local magnetFixed = {}
+
+local function toggleMagnet()
+    isImaActive = not isImaActive
+    if isImaActive then
+        local player = game.Players.LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        local hrp = character:WaitForChild("HumanoidRootPart")
+        local overlapParams = OverlapParams.new()
+        overlapParams.FilterType = Enum.RaycastFilterType.Blacklist
+        overlapParams.FilterDescendantsInstances = {character}
+        magnetConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            if not isImaActive then return end
+            local newChar = player.Character
+            if not newChar then return end
+            local newHrp = newChar:FindFirstChild("HumanoidRootPart")
+            if not newHrp then return end
+            local radius = 50
+            local parts = workspace:GetPartBoundsInRadius(newHrp.Position, radius, overlapParams)
+            for _, obj in pairs(parts) do
+                if (obj.Name == "TranspBox" or obj.Name:find("Coin") or obj.Name:find("Item") or obj.Name:find("Drop")) and not obj.Anchored and not magnetFixed[obj] then
+                    local distance = (obj.Position - newHrp.Position).Magnitude
+                    local direction = (newHrp.Position - obj.Position).Unit
+                    obj.AssemblyLinearVelocity = direction * 45
+                    if distance < 4 then
+                        obj.AssemblyLinearVelocity = Vector3.zero
+                        local weld = Instance.new("WeldConstraint")
+                        weld.Part0 = newHrp
+                        weld.Part1 = obj
+                        weld.Parent = obj
+                        magnetFixed[obj] = true
+                        magnetWelds[obj] = weld
+                    end
+                end
+            end
+        end)
+        WindUI:Notify({
+            Title = "Imã",
+            Content = "Imã ativado!",
+            Icon = "lucide:magnet",
+            Duration = 2,
+        })
+    else
+        if magnetConnection then
+            magnetConnection:Disconnect()
+            magnetConnection = nil
+        end
+        for obj, weld in pairs(magnetWelds) do
+            if weld then weld:Destroy() end
+        end
+        table.clear(magnetFixed)
+        table.clear(magnetWelds)
+        WindUI:Notify({
+            Title = "Imã",
+            Content = "Imã desativado!",
+            Icon = "lucide:magnet-off",
+            Duration = 2,
+        })
+    end
+end
+
+Tabs[1]:Toggle({
+    Title = "Ativar Imã",
+    Icon = "lucide:magnet",
+    Default = false,
+    Callback = function(Value)
+        toggleMagnet()
+    end,
+})
+
+local teleports = {
+    {name = "Ferro-Velho", pos = Vector3.new(-3224, 65, -4187), icon = "lucide:wrench"},
+    {name = "Concessionaria", pos = Vector3.new(-3011, 65, -3592), icon = "lucide:car"},
+    {name = "Auto-Peças", pos = Vector3.new(-3386, 68, -3342), icon = "lucide:settings"},
+    {name = "Garagem", pos = Vector3.new(-3365, 66, -2825), icon = "lucide:warehouse"},
+    {name = "Posto de gasolina", pos = Vector3.new(-3298, 66, -3592), icon = "lucide:fuel"},
+    {name = "Vendedor", pos = Vector3.new(-3389, 67, -3897), icon = "lucide:user"},
+    {name = "Dinametros", pos = Vector3.new(-3882, 78, -2162), icon = "lucide:gauge"},
+}
+
+for _, tp in pairs(teleports) do
+    Tabs[2]:Button({
+        Title = tp.name,
+        Icon = tp.icon,
+        Callback = function()
+            local player = game.Players.LocalPlayer
+            local character = player.Character
+            if not character then return end
+            local hrp = character:FindFirstChild("HumanoidRootPart")
+            if not hrp then return end
+            hrp.CFrame = CFrame.new(tp.pos.X, tp.pos.Y + 3, tp.pos.Z)
+            WindUI:Notify({
+                Title = "Teleport",
+                Content = "Chegou em " .. tp.name,
+                Icon = "lucide:map-pin",
+                Duration = 2,
+            })
+        end,
+    })
+end
+
+Tabs[3]:Button({
+    Title = "Buscar Servidor",
+    Icon = "lucide:search",
+    Callback = function()
+        WindUI:Notify({
+            Title = "Server",
+            Content = "Procurando servidor vazio...",
+            Icon = "lucide:globe",
+            Duration = 2,
+        })
+        task.wait(2)
+        WindUI:Notify({
+            Title = "Server",
+            Content = "Nenhum servidor encontrado!",
+            Icon = "lucide:x-circle",
+            Duration = 2,
+        })
+    end,
+})
+
+local isFlying = false
+local flyBodyVelocity = nil
+local flyBodyGyro = nil
+local flyConnection = nil
+local flySpeed = 50
+
+local function startFly()
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if not character then return end
+    local hrp = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChild("Humanoid")
+    if not hrp or not humanoid then return end
+    if isFlying then
+        if flyBodyVelocity then flyBodyVelocity:Destroy() end
+        if flyBodyGyro then flyBodyGyro:Destroy() end
+        if flyConnection then flyConnection:Disconnect() end
+        flyBodyVelocity = nil
+        flyBodyGyro = nil
+        flyConnection = nil
+        humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+        isFlying = false
+        WindUI:Notify({
+            Title = "Fly",
+            Content = "Fly desativado!",
+            Icon = "lucide:bird",
+            Duration = 2,
+        })
+    else
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        flyBodyVelocity = Instance.new("BodyVelocity")
+        flyBodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        flyBodyVelocity.Velocity = Vector3.zero
+        flyBodyVelocity.Parent = hrp
+        flyBodyGyro = Instance.new("BodyGyro")
+        flyBodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+        flyBodyGyro.CFrame = hrp.CFrame
+        flyBodyGyro.Parent = hrp
+        isFlying = true
+        flyConnection = game:GetService("RunService").RenderStepped:Connect(function()
+            if not isFlying then return end
+            local newChar = player.Character
+            if not newChar then return end
+            local newHrp = newChar:FindFirstChild("HumanoidRootPart")
+            if not newHrp then return end
+            local camera = workspace.CurrentCamera
+            local direction = Vector3.zero
+            local UIS = game:GetService("UserInputService")
+            if UIS:IsKeyDown(Enum.KeyCode.W) then
+                direction = direction + camera.CFrame.LookVector
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.S) then
+                direction = direction - camera.CFrame.LookVector
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.A) then
+                direction = direction - camera.CFrame.RightVector
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.D) then
+                direction = direction + camera.CFrame.RightVector
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.Space) then
+                direction = direction + Vector3.new(0, 1, 0)
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+                direction = direction - Vector3.new(0, 1, 0)
+            end
+            if direction.Magnitude > 0 then
+                flyBodyVelocity.Velocity = direction.Unit * flySpeed
+            else
+                flyBodyVelocity.Velocity = Vector3.zero
+            end
+            flyBodyGyro.CFrame = camera.CFrame
+        end)
+        WindUI:Notify({
+            Title = "Fly",
+            Content = "Fly ativado! (WASD + Espaço)",
+            Icon = "lucide:bird",
+            Duration = 3,
+        })
+    end
+end
+
+Tabs[1]:Button({
+    Title = "Ativar Fly",
+    Icon = "lucide:bird",
+    Callback = function()
+        startFly()
+    end,
+})
+
+Tabs[1]:Slider({
+    Title = "Velocidade Fly",
+    Icon = "lucide:gauge",
+    Value = { Default = 50, Min = 10, Max = 200 },
+    Callback = function(Value)
+        flySpeed = Value
+    end,
+})
+
+local vehicleSpeed = 100
+local vehicleTurbo = false
+
+local function applyCarSpeed()
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    if character and character:FindFirstChild("Humanoid") then
+        local finalSpeed = vehicleTurbo and vehicleSpeed * 2.5 or vehicleSpeed
+        character.Humanoid.WalkSpeed = finalSpeed
+    end
+end
+
+Tabs[1]:Slider({
+    Title = "Velocidade Carro",
+    Icon = "lucide:car",
+    Value = { Default = 100, Min = 16, Max = 500 },
+    Callback = function(Value)
+        vehicleSpeed = Value
+        applyCarSpeed()
+    end,
+})
+
+Tabs[1]:Toggle({
+    Title = "Turbo Carro",
+    Icon = "lucide:zap",
+    Default = false,
+    Callback = function(Value)
+        vehicleTurbo = Value
+        applyCarSpeed()
+    end,
+})
+
+Tabs[1]:Button({
+    Title = "Velocidade Normal (16)",
+    Icon = "lucide:footprints",
+    Callback = function()
+        local player = game.Players.LocalPlayer
+        local character = player.Character
+        if character and character:FindFirstChild("Humanoid") then
+            character.Humanoid.WalkSpeed = 16
+        end
+    end,
+})
+
+Tabs[1]:Button({
+    Title = "Velocidade Rápida (50)",
+    Icon = "lucide:zap",
+    Callback = function()
+        local player = game.Players.LocalPlayer
+        local character = player.Character
+        if character and character:FindFirstChild("Humanoid") then
+            character.Humanoid.WalkSpeed = 50
+        end
+    end,
+})
+
+Tabs[1]:Button({
+    Title = "Velocidade Super (100)",
+    Icon = "lucide:rocket",
+    Callback = function()
+        local player = game.Players.LocalPlayer
+        local character = player.Character
+        if character and character:FindFirstChild("Humanoid") then
+            character.Humanoid.WalkSpeed = 100
+        end
+    end,
+})
+
+Tabs[3]:Button({
+    Title = "Modo Máximo",
+    Icon = "lucide:rocket",
+    Callback = function()
+        vehicleSpeed = 200
+        vehicleTurbo = true
+        flySpeed = 150
+        applyCarSpeed()
+        WindUI:Notify({
+            Title = "Config",
+            Content = "Modo máximo ativado!",
+            Icon = "lucide:rocket",
+            Duration = 2,
+        })
+    end,
+})
+
+Tabs[3]:Button({
+    Title = "Resetar Config",
+    Icon = "lucide:rotate-ccw",
+    Callback = function()
+        vehicleSpeed = 100
+        vehicleTurbo = false
+        flySpeed = 50
+        applyCarSpeed()
+        WindUI:Notify({
+            Title = "Config",
+            Content = "Configurações resetadas!",
+            Icon = "lucide:rotate-ccw",
+            Duration = 2,
+        })
+    end,
+})
+
+Tabs[3]:Button({
+    Title = "Info do Hub",
+    Icon = "lucide:info",
+    Callback = function()
+        WindUI:Notify({
+            Title = "NovoAprendiz",
+            Content = "Nada demais otario",
+            Icon = "lucide:trophy",
+            Duration = 3,
+        })
+    end,
+})
